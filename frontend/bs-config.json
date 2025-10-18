@@ -1,0 +1,16 @@
+{
+  "port": 3000,
+  "files": ["./css/**/*.{html,htm,css,js}", "./js/**/*.{html,htm,css,js}", "./**/*.{html,htm,css,js}"],
+  "server": {
+    "baseDir": "./",
+    "middleware": {
+      "1": {
+        "route": "/api",
+        "handle": {
+          "target": "http://localhost:8080/api",
+          "changeOrigin": true
+        }
+      }
+    }
+  }
+}
