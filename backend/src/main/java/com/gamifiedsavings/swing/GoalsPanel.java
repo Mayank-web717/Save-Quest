@@ -2,7 +2,6 @@ package com.gamifiedsavings.swing;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
-import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
@@ -10,10 +9,11 @@ import java.awt.Font;
 import java.awt.Frame;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
-import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.event.ActionEvent;
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -21,7 +21,6 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
-import javax.swing.JComboBox;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -32,23 +31,40 @@ import javax.swing.JSpinner;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SpinnerNumberModel;
-import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
 
-import com.gamifiedsavings.swing.model.Goal;
+import com.gamifiedsavings.model.SavingsGoal;
+import com.gamifiedsavings.service.DatabaseServiceLocator;
+import com.gamifiedsavings.service.SavingsGoalServiceSwing;
 
 public class GoalsPanel extends JPanel {
     private final SavingsTrackerApp app;
-    private final List<Goal> goals;
+    private final List<SavingsGoal> goals;
     private JPanel goalsListPanel;
     private final Color accentColor = new Color(70, 130, 180);
     private final Color backgroundColor = new Color(245, 245, 250);
+    private final SavingsGoalServiceSwing goalService;
 
     public GoalsPanel(SavingsTrackerApp app) {
         this.app = app;
         this.goals = new ArrayList<>();
+        this.goalService = DatabaseServiceLocator.getSavingsGoalService();
         setupUI();
+        setupKeyboardShortcuts();
+    }
+    
+    private void setupKeyboardShortcuts() {
+        // Ctrl+N to add new goal
+        KeyboardShortcuts.addNewShortcut(this, () -> showAddGoalDialog(null));
+        
+        // F5 or Ctrl+R to refresh
+        KeyboardShortcuts.addRefreshShortcut(this, this::refreshGoals);
+        KeyboardShortcuts.addF5RefreshShortcut(this, this::refreshGoals);
+    }
+    
+    public void refresh() {
+        refreshGoals();
     }
 
     private void setupUI() {
@@ -82,26 +98,30 @@ public class GoalsPanel extends JPanel {
         scrollPane.getViewport().setBackground(backgroundColor);
         add(scrollPane, BorderLayout.CENTER);
 
-        // Add some sample goals for demonstration
-        addSampleGoals();
+        // Load user goals
+        refreshGoals();
     }
 
-    private void addSampleGoals() {
-        Goal emergencyFund = new Goal("Emergency Fund", 5000.0, 
-            LocalDate.now().plusMonths(6));
-        emergencyFund.setCurrentAmount(1500.0);
-        addGoalToPanel(emergencyFund);
-
-        Goal vacation = new Goal("Summer Vacation", 2000.0, 
-            LocalDate.now().plusMonths(8));
-        vacation.setCurrentAmount(500.0);
-        addGoalToPanel(vacation);
+    private void refreshGoals() {
+        goalsListPanel.removeAll();
+        goals.clear();
+        
+        if (app.getCurrentUser() != null) {
+            goals.addAll(goalService.getUserGoals(app.getCurrentUser()));
+            goals.forEach(goal -> {
+                goalsListPanel.add(createGoalCard(goal));
+                goalsListPanel.add(Box.createRigidArea(new Dimension(0, 10)));
+            });
+        }
+        
+        goalsListPanel.revalidate();
+        goalsListPanel.repaint();
     }
 
     private void showAddGoalDialog(ActionEvent e) {
-        JDialog dialog = new JDialog((Frame) SwingUtilities.getWindowAncestor(this), "Add Progress", true);
+        JDialog dialog = new JDialog((Frame) SwingUtilities.getWindowAncestor(this), "Add New Goal", true);
         dialog.setLayout(new BorderLayout());
-        dialog.setSize(400, 500);
+        dialog.setSize(400, 400);
         dialog.setLocationRelativeTo(this);
 
         JPanel form = new JPanel(new GridBagLayout());
@@ -110,37 +130,29 @@ public class GoalsPanel extends JPanel {
         gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.insets = new Insets(5, 5, 5, 5);
 
-        // Title field
+        // Goal name field
         gbc.gridx = 0; gbc.gridy = 0;
-        form.add(new JLabel("Title:"), gbc);
-        JTextField titleField = new JTextField(20);
+        form.add(new JLabel("Goal Name:"), gbc);
+        JTextField nameField = new JTextField(20);
         gbc.gridx = 1;
-        form.add(titleField, gbc);
-
-        // Category field
-        gbc.gridx = 0; gbc.gridy = 1;
-        form.add(new JLabel("Category:"), gbc);
-        String[] categories = {"Emergency Fund", "Travel", "Education", "Home", "Other"};
-        JComboBox<String> categoryBox = new JComboBox<>(categories);
-        gbc.gridx = 1;
-        form.add(categoryBox, gbc);
+        form.add(nameField, gbc);
 
         // Target amount field
-        gbc.gridx = 0; gbc.gridy = 2;
+        gbc.gridx = 0; gbc.gridy = 1;
         form.add(new JLabel("Target Amount:"), gbc);
         JTextField amountField = new JTextField(20);
         gbc.gridx = 1;
         form.add(amountField, gbc);
 
         // Target date field (simplified)
-        gbc.gridx = 0; gbc.gridy = 3;
+        gbc.gridx = 0; gbc.gridy = 2;
         form.add(new JLabel("Months to Complete:"), gbc);
         JSpinner monthsSpinner = new JSpinner(new SpinnerNumberModel(6, 1, 60, 1));
         gbc.gridx = 1;
         form.add(monthsSpinner, gbc);
 
         // Description field
-        gbc.gridx = 0; gbc.gridy = 4;
+        gbc.gridx = 0; gbc.gridy = 3;
         form.add(new JLabel("Description:"), gbc);
         JTextArea descArea = new JTextArea(4, 20);
         descArea.setLineWrap(true);
@@ -156,25 +168,74 @@ public class GoalsPanel extends JPanel {
 
         saveButton.addActionListener(ev -> {
             try {
-                String title = titleField.getText().trim();
-                double amount = Double.parseDouble(amountField.getText().trim());
+                String name = nameField.getText().trim();
+                String amountText = amountField.getText().trim();
+                
+                // Validation
+                if (name.isEmpty()) {
+                    NotificationManager.showWarning(dialog, "Goal name is required");
+                    nameField.requestFocus();
+                    return;
+                }
+                
+                if (name.length() > 100) {
+                    NotificationManager.showWarning(dialog, "Goal name is too long (max 100 characters)");
+                    nameField.requestFocus();
+                    return;
+                }
+                
+                if (amountText.isEmpty()) {
+                    NotificationManager.showWarning(dialog, "Target amount is required");
+                    amountField.requestFocus();
+                    return;
+                }
+                
+                BigDecimal amount;
+                try {
+                    amount = new BigDecimal(amountText);
+                } catch (NumberFormatException ex) {
+                    NotificationManager.showWarning(dialog, "Please enter a valid amount (e.g., 100.00)");
+                    amountField.requestFocus();
+                    return;
+                }
+                
+                if (amount.compareTo(BigDecimal.ZERO) <= 0) {
+                    NotificationManager.showWarning(dialog, "Amount must be greater than 0");
+                    amountField.requestFocus();
+                    return;
+                }
+                
+                if (amount.compareTo(new BigDecimal("1000000")) > 0) {
+                    NotificationManager.showWarning(dialog, "Amount is too large (max $1,000,000)");
+                    amountField.requestFocus();
+                    return;
+                }
+                
                 int months = (Integer) monthsSpinner.getValue();
-                String category = (String) categoryBox.getSelectedItem();
-                
-                if (title.isEmpty()) throw new IllegalArgumentException("Title is required");
-                if (amount <= 0) throw new IllegalArgumentException("Amount must be greater than 0");
 
-                Goal goal = new Goal(title, amount, 
-                    LocalDate.now().plusMonths(months));
+                SavingsGoal goal = new SavingsGoal();
+                goal.setGoalName(name);
+                goal.setTargetAmount(amount);
+                goal.setTargetDate(LocalDate.now().plusMonths(months));
+                goal.setDescription(descArea.getText().trim());
+                goal.setUser(app.getCurrentUser());
                 
-                addGoalToPanel(goal);
+                goalService.createGoal(goal);
+                refreshGoals();
+                
+                // Trigger dashboard and achievements refresh
+                app.refreshDashboard();
+                app.refreshAchievements();
+                
+                // Show success notification
+                NotificationManager.showSuccess(
+                    SwingUtilities.getWindowAncestor(GoalsPanel.this),
+                    "Goal '" + name + "' created successfully!"
+                );
+                
                 dialog.dispose();
-            } catch (NumberFormatException ex) {
-                JOptionPane.showMessageDialog(dialog, "Please enter a valid amount", 
-                    "Invalid Input", JOptionPane.ERROR_MESSAGE);
-            } catch (IllegalArgumentException ex) {
-                JOptionPane.showMessageDialog(dialog, ex.getMessage(), 
-                    "Invalid Input", JOptionPane.ERROR_MESSAGE);
+            } catch (Exception ex) {
+                NotificationManager.showError(dialog, "Error creating goal: " + ex.getMessage());
             }
         });
 
@@ -185,38 +246,53 @@ public class GoalsPanel extends JPanel {
 
         dialog.add(form, BorderLayout.CENTER);
         dialog.add(buttonPanel, BorderLayout.SOUTH);
+        
+        // Add escape key to close
+        KeyboardShortcuts.addEscapeShortcut(dialog.getRootPane(), dialog::dispose);
+        
         dialog.setVisible(true);
     }
 
-    private void addGoalToPanel(Goal goal) {
-        goals.add(goal);
-        goalsListPanel.add(createGoalCard(goal));
-        goalsListPanel.add(Box.createRigidArea(new Dimension(0, 10)));
-        goalsListPanel.revalidate();
-        goalsListPanel.repaint();
-    }
-
-    private JPanel createGoalCard(Goal goal) {
+    private JPanel createGoalCard(SavingsGoal goal) {
         JPanel card = new JPanel(new BorderLayout(10, 10));
         card.setBackground(Color.WHITE);
         card.setBorder(BorderFactory.createCompoundBorder(
             BorderFactory.createLineBorder(new Color(200, 200, 200), 1),
             new EmptyBorder(15, 15, 15, 15)
         ));
+        
+        // Add hover effect to card
+        card.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseEntered(java.awt.event.MouseEvent evt) {
+                card.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(accentColor, 2),
+                    new EmptyBorder(15, 15, 15, 15)
+                ));
+            }
+            public void mouseExited(java.awt.event.MouseEvent evt) {
+                card.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(new Color(200, 200, 200), 1),
+                    new EmptyBorder(15, 15, 15, 15)
+                ));
+            }
+        });
 
-        // Header section with title and category
+        // Header section with title
         JPanel headerPanel = new JPanel(new BorderLayout());
         headerPanel.setBackground(Color.WHITE);
 
-        JLabel titleLabel = new JLabel(goal.getTitle());
+        JLabel titleLabel = new JLabel(goal.getGoalName());
         titleLabel.setFont(new Font("Segoe UI", Font.BOLD, 16));
+        if (goal.getDescription() != null && !goal.getDescription().isEmpty()) {
+            titleLabel.setToolTipText(goal.getDescription());
+        }
         headerPanel.add(titleLabel, BorderLayout.WEST);
 
-        JLabel categoryLabel = new JLabel(goal.getCategory());
-        categoryLabel.setForeground(new Color(100, 100, 100));
-        headerPanel.add(categoryLabel, BorderLayout.EAST);
+        JLabel statusLabel = new JLabel(goal.getStatus().toString());
+        statusLabel.setForeground(new Color(100, 100, 100));
+        headerPanel.add(statusLabel, BorderLayout.EAST);
 
-        // Center section with progress and details
+        // Center section with progress
         JPanel centerPanel = new JPanel(new BorderLayout(10, 10));
         centerPanel.setBackground(Color.WHITE);
 
@@ -225,9 +301,10 @@ public class GoalsPanel extends JPanel {
         progressPanel.setBackground(Color.WHITE);
 
         JProgressBar progressBar = new JProgressBar(0, 100);
-        progressBar.setValue((int) goal.getProgressPercentage());
+        int progress = goal.getProgressPercentage().intValue();
+        progressBar.setValue(progress);
         progressBar.setStringPainted(true);
-        progressBar.setString(String.format("%.1f%%", goal.getProgressPercentage()));
+        progressBar.setString(String.format("%d%%", progress));
         progressBar.setForeground(accentColor);
         progressPanel.add(progressBar, BorderLayout.CENTER);
 
@@ -241,19 +318,25 @@ public class GoalsPanel extends JPanel {
         progressPanel.add(amountPanel, BorderLayout.SOUTH);
 
         // Details section
-        JPanel detailsPanel = new JPanel(new GridLayout(2, 2, 10, 5));
+        JPanel detailsPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
         detailsPanel.setBackground(Color.WHITE);
 
-        // Days remaining
-        JLabel daysLabel = new JLabel(String.format("%d days left", goal.getDaysRemaining()));
-        daysLabel.setForeground(new Color(100, 100, 100));
-
-        // Required daily savings
-        JLabel dailyLabel = new JLabel(String.format("$%.2f /day needed", goal.getRequiredDailyAmount()));
-        dailyLabel.setForeground(new Color(100, 100, 100));
-
+        long daysRemaining = ChronoUnit.DAYS.between(LocalDate.now(), goal.getTargetDate());
+        JLabel daysLabel = new JLabel(String.format("%d days left", daysRemaining));
+        Color daysColor = daysRemaining < 7 ? new Color(211, 47, 47) : 
+                         daysRemaining < 30 ? new Color(255, 152, 0) : 
+                         new Color(100, 100, 100);
+        daysLabel.setForeground(daysColor);
+        daysLabel.setToolTipText("Target date: " + goal.getTargetDate().toString());
         detailsPanel.add(daysLabel);
-        detailsPanel.add(dailyLabel);
+        
+        // Add remaining amount label
+        BigDecimal remaining = goal.getTargetAmount().subtract(goal.getCurrentAmount());
+        if (remaining.compareTo(BigDecimal.ZERO) > 0) {
+            JLabel remainingLabel = new JLabel(String.format(" • $%.2f to go", remaining));
+            remainingLabel.setForeground(new Color(100, 100, 100));
+            detailsPanel.add(remainingLabel);
+        }
 
         // Add buttons panel
         JPanel buttonsPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
@@ -261,12 +344,12 @@ public class GoalsPanel extends JPanel {
 
         JButton addButton = createStyledButton("Add Savings", new Color(46, 125, 50));
         addButton.addActionListener(e -> showAddSavingsDialog(goal));
-        
-        JButton editButton = createStyledButton("Edit", new Color(33, 150, 243));
-        editButton.addActionListener(e -> showEditGoalDialog(goal));
+
+        JButton deleteButton = createStyledButton("Delete", new Color(211, 47, 47));
+        deleteButton.addActionListener(e -> showDeleteGoalDialog(goal));
 
         buttonsPanel.add(addButton);
-        buttonsPanel.add(editButton);
+        buttonsPanel.add(deleteButton);
 
         // Assemble the card
         card.add(headerPanel, BorderLayout.NORTH);
@@ -282,7 +365,7 @@ public class GoalsPanel extends JPanel {
         return card;
     }
 
-    private void showAddSavingsDialog(Goal goal) {
+    private void showAddSavingsDialog(SavingsGoal goal) {
         JDialog dialog = new JDialog((Frame) SwingUtilities.getWindowAncestor(this), "Add Savings", true);
         dialog.setLayout(new BorderLayout());
         dialog.setSize(300, 200);
@@ -300,35 +383,82 @@ public class GoalsPanel extends JPanel {
         gbc.gridx = 1;
         form.add(amountField, gbc);
 
+        gbc.gridx = 0; gbc.gridy = 1;
+        form.add(new JLabel("Description:"), gbc);
+        JTextField descField = new JTextField(10);
+        gbc.gridx = 1;
+        form.add(descField, gbc);
+
         JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         JButton saveButton = createStyledButton("Save", new Color(46, 125, 50));
         JButton cancelButton = createStyledButton("Cancel", new Color(211, 47, 47));
 
         saveButton.addActionListener(e -> {
             try {
-                double amount = Double.parseDouble(amountField.getText().trim());
-                if (amount <= 0) throw new IllegalArgumentException("Amount must be greater than 0");
+                String amountText = amountField.getText().trim();
                 
-                goal.addAmount(amount);
-                goalsListPanel.removeAll();
-                goals.forEach(g -> {
-                    goalsListPanel.add(createGoalCard(g));
-                    goalsListPanel.add(Box.createRigidArea(new Dimension(0, 10)));
-                });
-                goalsListPanel.revalidate();
-                goalsListPanel.repaint();
+                if (amountText.isEmpty()) {
+                    NotificationManager.showWarning(dialog, "Amount is required");
+                    amountField.requestFocus();
+                    return;
+                }
                 
-                if (goal.isCompleted()) {
-                    showGoalCompletedDialog(goal);
+                BigDecimal amount;
+                try {
+                    amount = new BigDecimal(amountText);
+                } catch (NumberFormatException ex) {
+                    NotificationManager.showWarning(dialog, "Please enter a valid amount (e.g., 50.00)");
+                    amountField.requestFocus();
+                    return;
+                }
+                
+                if (amount.compareTo(BigDecimal.ZERO) <= 0) {
+                    NotificationManager.showWarning(dialog, "Amount must be greater than 0");
+                    amountField.requestFocus();
+                    return;
+                }
+                
+                BigDecimal remaining = goal.getTargetAmount().subtract(goal.getCurrentAmount());
+                if (amount.compareTo(remaining) > 0) {
+                    int result = JOptionPane.showConfirmDialog(dialog,
+                        String.format("This amount ($%.2f) exceeds the remaining target ($%.2f).\nDo you want to continue?", 
+                            amount, remaining),
+                        "Confirm Amount",
+                        JOptionPane.YES_NO_OPTION,
+                        JOptionPane.QUESTION_MESSAGE);
+                    
+                    if (result != JOptionPane.YES_OPTION) {
+                        return;
+                    }
+                }
+                
+                String description = descField.getText().trim();
+                if (description.isEmpty()) {
+                    description = "Savings deposit";
+                }
+                
+                SavingsGoal updatedGoal = goalService.addSavings(goal.getId(), amount, description, app.getCurrentUser());
+                refreshGoals();
+                
+                // Trigger dashboard and achievements refresh
+                app.refreshDashboard();
+                app.refreshAchievements();
+                
+                if (updatedGoal.isCompleted()) {
+                    NotificationManager.showAchievement(
+                        SwingUtilities.getWindowAncestor(GoalsPanel.this),
+                        "🎉 Goal Completed! You earned bonus points!"
+                    );
+                } else {
+                    NotificationManager.showSuccess(
+                        SwingUtilities.getWindowAncestor(GoalsPanel.this),
+                        String.format("Added $%.2f to '%s'", amount, goal.getGoalName())
+                    );
                 }
                 
                 dialog.dispose();
-            } catch (NumberFormatException ex) {
-                JOptionPane.showMessageDialog(dialog, "Please enter a valid amount", 
-                    "Invalid Input", JOptionPane.ERROR_MESSAGE);
-            } catch (IllegalArgumentException ex) {
-                JOptionPane.showMessageDialog(dialog, ex.getMessage(), 
-                    "Invalid Input", JOptionPane.ERROR_MESSAGE);
+            } catch (Exception ex) {
+                NotificationManager.showError(dialog, "Error adding savings: " + ex.getMessage());
             }
         });
 
@@ -339,153 +469,38 @@ public class GoalsPanel extends JPanel {
 
         dialog.add(form, BorderLayout.CENTER);
         dialog.add(buttonPanel, BorderLayout.SOUTH);
+        
+        // Add escape key to close
+        KeyboardShortcuts.addEscapeShortcut(dialog.getRootPane(), dialog::dispose);
+        
         dialog.setVisible(true);
     }
 
-    private void showEditGoalDialog(Goal goal) {
-        JDialog dialog = new JDialog((Frame) SwingUtilities.getWindowAncestor(this), "Edit Goal", true);
-        dialog.setLayout(new BorderLayout());
-        dialog.setSize(400, 500);
-        dialog.setLocationRelativeTo(this);
+    private void showDeleteGoalDialog(SavingsGoal goal) {
+        int result = JOptionPane.showConfirmDialog(this,
+            "Are you sure you want to delete the goal '" + goal.getGoalName() + "'?\nThis action cannot be undone.",
+            "Confirm Delete",
+            JOptionPane.YES_NO_OPTION,
+            JOptionPane.WARNING_MESSAGE);
 
-        JPanel form = new JPanel(new GridBagLayout());
-        form.setBorder(new EmptyBorder(20, 20, 20, 20));
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.insets = new Insets(5, 5, 5, 5);
-
-        // Title field
-        gbc.gridx = 0; gbc.gridy = 0;
-        form.add(new JLabel("Title:"), gbc);
-        JTextField titleField = new JTextField(goal.getTitle(), 20);
-        gbc.gridx = 1;
-        form.add(titleField, gbc);
-
-        // Category field
-        gbc.gridx = 0; gbc.gridy = 1;
-        form.add(new JLabel("Category:"), gbc);
-        String[] categories = {"Emergency Fund", "Travel", "Education", "Home", "Other"};
-        JComboBox<String> categoryBox = new JComboBox<>(categories);
-        categoryBox.setSelectedItem(goal.getCategory());
-        gbc.gridx = 1;
-        form.add(categoryBox, gbc);
-
-        // Target amount field
-        gbc.gridx = 0; gbc.gridy = 2;
-        form.add(new JLabel("Target Amount:"), gbc);
-        JTextField amountField = new JTextField(String.valueOf(goal.getTargetAmount()), 20);
-        gbc.gridx = 1;
-        form.add(amountField, gbc);
-
-        // Description field
-        gbc.gridx = 0; gbc.gridy = 3;
-        form.add(new JLabel("Description:"), gbc);
-        JTextArea descArea = new JTextArea(goal.getDescription(), 4, 20);
-        descArea.setLineWrap(true);
-        descArea.setWrapStyleWord(true);
-        JScrollPane descScroll = new JScrollPane(descArea);
-        gbc.gridx = 1;
-        form.add(descScroll, gbc);
-
-        // Buttons
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        JButton saveButton = createStyledButton("Save", new Color(46, 125, 50));
-        JButton cancelButton = createStyledButton("Cancel", new Color(211, 47, 47));
-
-        saveButton.addActionListener(e -> {
+        if (result == JOptionPane.YES_OPTION) {
             try {
-                String title = titleField.getText().trim();
-                double amount = Double.parseDouble(amountField.getText().trim());
-                String category = (String) categoryBox.getSelectedItem();
+                goalService.deleteGoal(goal.getId());
+                refreshGoals();
+                app.refreshDashboard();
+                app.refreshAchievements();
                 
-                if (title.isEmpty()) throw new IllegalArgumentException("Title is required");
-                if (amount <= 0) throw new IllegalArgumentException("Amount must be greater than 0");
-
-                goal.setTitle(title);
-                goal.setTargetAmount(amount);
-                goal.setCategory(category);
-                goal.setDescription(descArea.getText().trim());
-                
-                goalsListPanel.removeAll();
-                goals.forEach(g -> {
-                    goalsListPanel.add(createGoalCard(g));
-                    goalsListPanel.add(Box.createRigidArea(new Dimension(0, 10)));
-                });
-                goalsListPanel.revalidate();
-                goalsListPanel.repaint();
-                
-                dialog.dispose();
-            } catch (NumberFormatException ex) {
-                JOptionPane.showMessageDialog(dialog, "Please enter a valid amount", 
-                    "Invalid Input", JOptionPane.ERROR_MESSAGE);
-            } catch (IllegalArgumentException ex) {
-                JOptionPane.showMessageDialog(dialog, ex.getMessage(), 
-                    "Invalid Input", JOptionPane.ERROR_MESSAGE);
+                NotificationManager.showSuccess(
+                    SwingUtilities.getWindowAncestor(this),
+                    "Goal '" + goal.getGoalName() + "' deleted successfully"
+                );
+            } catch (Exception ex) {
+                NotificationManager.showError(
+                    SwingUtilities.getWindowAncestor(this),
+                    "Error deleting goal: " + ex.getMessage()
+                );
             }
-        });
-
-        cancelButton.addActionListener(e -> dialog.dispose());
-
-        buttonPanel.add(saveButton);
-        buttonPanel.add(cancelButton);
-
-        dialog.add(form, BorderLayout.CENTER);
-        dialog.add(buttonPanel, BorderLayout.SOUTH);
-        dialog.setVisible(true);
-    }
-
-    private void showGoalCompletedDialog(Goal goal) {
-        JDialog dialog = new JDialog((Frame) SwingUtilities.getWindowAncestor(this), "Goal Completed!", true);
-        dialog.setLayout(new BorderLayout());
-        dialog.setSize(400, 300);
-        dialog.setLocationRelativeTo(this);
-
-        JPanel contentPanel = new JPanel();
-        contentPanel.setLayout(new BoxLayout(contentPanel, BoxLayout.Y_AXIS));
-        contentPanel.setBorder(new EmptyBorder(20, 20, 20, 20));
-        contentPanel.setBackground(Color.WHITE);
-
-        // Celebration icon
-        JLabel iconLabel = new JLabel("🎉", SwingConstants.CENTER);
-        iconLabel.setFont(new Font("Segoe UI", Font.PLAIN, 48));
-        iconLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
-
-        // Congratulations message
-        JLabel congratsLabel = new JLabel("Congratulations!");
-        congratsLabel.setFont(new Font("Segoe UI", Font.BOLD, 24));
-        congratsLabel.setForeground(accentColor);
-        congratsLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
-
-        JLabel messageLabel = new JLabel(String.format(
-            "You've reached your goal of $%.2f", goal.getTargetAmount()));
-        messageLabel.setFont(new Font("Segoe UI", Font.PLAIN, 16));
-        messageLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
-
-        // XP earned message
-        JLabel xpLabel = new JLabel("+ 100 XP");
-        xpLabel.setFont(new Font("Segoe UI", Font.BOLD, 18));
-        xpLabel.setForeground(new Color(46, 125, 50));
-        xpLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
-
-        contentPanel.add(Box.createVerticalGlue());
-        contentPanel.add(iconLabel);
-        contentPanel.add(Box.createRigidArea(new Dimension(0, 20)));
-        contentPanel.add(congratsLabel);
-        contentPanel.add(Box.createRigidArea(new Dimension(0, 10)));
-        contentPanel.add(messageLabel);
-        contentPanel.add(Box.createRigidArea(new Dimension(0, 20)));
-        contentPanel.add(xpLabel);
-        contentPanel.add(Box.createVerticalGlue());
-
-        JButton closeButton = createStyledButton("Close", accentColor);
-        closeButton.addActionListener(e -> dialog.dispose());
-        closeButton.setAlignmentX(Component.CENTER_ALIGNMENT);
-
-        contentPanel.add(closeButton);
-        contentPanel.add(Box.createVerticalGlue());
-
-        dialog.add(contentPanel);
-        dialog.setVisible(true);
+        }
     }
 
     private JButton createStyledButton(String text, Color bgColor) {
@@ -497,6 +512,17 @@ public class GoalsPanel extends JPanel {
         button.setBorderPainted(false);
         button.setCursor(new Cursor(Cursor.HAND_CURSOR));
         button.setPreferredSize(new Dimension(120, 35));
+        
+        // Add hover effect
+        button.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseEntered(java.awt.event.MouseEvent evt) {
+                button.setBackground(bgColor.brighter());
+            }
+            public void mouseExited(java.awt.event.MouseEvent evt) {
+                button.setBackground(bgColor);
+            }
+        });
+        
         return button;
     }
 }

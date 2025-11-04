@@ -20,6 +20,8 @@ public class UserService {
     @Autowired
     private PasswordEncoder passwordEncoder;
     
+
+    
     public User createUser(User user) {
         // Check if username or email already exists
         if (userRepository.existsByUsername(user.getUsername())) {

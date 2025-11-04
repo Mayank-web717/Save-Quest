@@ -2,43 +2,95 @@ package com.gamifiedsavings.swing;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
-import java.awt.Cursor;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
-import java.awt.Insets;
-import java.time.format.DateTimeFormatter;
+import java.awt.GridLayout;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
-import javax.swing.ButtonGroup;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JProgressBar;
 import javax.swing.JScrollPane;
-import javax.swing.JToggleButton;
+import javax.swing.SwingConstants;
 import javax.swing.border.EmptyBorder;
+import javax.swing.border.LineBorder;
 
-import com.gamifiedsavings.swing.model.Achievement;
-import com.gamifiedsavings.swing.model.Achievement.AchievementCategory;
+import com.gamifiedsavings.model.User;
+import com.gamifiedsavings.model.SavingsGoal;
+import com.gamifiedsavings.service.DatabaseServiceLocator;
+import com.gamifiedsavings.service.SavingsGoalServiceSwing;
 
 public class AchievementsPanel extends JPanel {
     private final SavingsTrackerApp app;
-    private final List<Achievement> achievements;
     private final Color accentColor = new Color(70, 130, 180);
     private final Color backgroundColor = new Color(245, 245, 250);
+    private final Font titleFont = new Font("Segoe UI", Font.BOLD, 24);
+    private final Font headerFont = new Font("Segoe UI", Font.BOLD, 18);
+    private final Font textFont = new Font("Segoe UI", Font.PLAIN, 14);
+    private final SavingsGoalServiceSwing goalService;
     private JPanel achievementsListPanel;
+
+    // Achievement definitions
+    private static class AchievementDef {
+        String name;
+        String description;
+        String icon;
+        int requiredValue;
+        String type; // "savings", "goals", "streak"
+        Color color;
+
+        AchievementDef(String name, String description, String icon, int requiredValue, String type, Color color) {
+            this.name = name;
+            this.description = description;
+            this.icon = icon;
+            this.requiredValue = requiredValue;
+            this.type = type;
+            this.color = color;
+        }
+    }
+
+    private final List<AchievementDef> achievementDefs = new ArrayList<>();
 
     public AchievementsPanel(SavingsTrackerApp app) {
         this.app = app;
-        this.achievements = new ArrayList<>();
+        this.goalService = DatabaseServiceLocator.getSavingsGoalService();
+        initializeAchievements();
         setupUI();
-        loadSampleAchievements();
+        setupKeyboardShortcuts();
+    }
+    
+    private void setupKeyboardShortcuts() {
+        // F5 or Ctrl+R to refresh
+        KeyboardShortcuts.addRefreshShortcut(this, this::refreshAchievements);
+        KeyboardShortcuts.addF5RefreshShortcut(this, this::refreshAchievements);
+    }
+
+    private void initializeAchievements() {
+        // Savings Amount Achievements
+        achievementDefs.add(new AchievementDef("First Saver", "Save your first dollar", "💰", 1, "savings", new Color(205, 127, 50)));
+        achievementDefs.add(new AchievementDef("Getting Started", "Save $50", "💵", 50, "savings", new Color(192, 192, 192)));
+        achievementDefs.add(new AchievementDef("Century Club", "Save $100", "💸", 100, "savings", new Color(255, 215, 0)));
+        achievementDefs.add(new AchievementDef("Half Way There", "Save $500", "🏦", 500, "savings", new Color(70, 130, 180)));
+        achievementDefs.add(new AchievementDef("Grand Saver", "Save $1,000", "💎", 1000, "savings", new Color(138, 43, 226)));
+        achievementDefs.add(new AchievementDef("Master Saver", "Save $5,000", "👑", 5000, "savings", new Color(255, 20, 147)));
+
+        // Goal Completion Achievements
+        achievementDefs.add(new AchievementDef("Goal Getter", "Complete your first goal", "🎯", 1, "goals", new Color(46, 125, 50)));
+        achievementDefs.add(new AchievementDef("Goal Crusher", "Complete 3 goals", "🏆", 3, "goals", new Color(255, 152, 0)));
+        achievementDefs.add(new AchievementDef("Goal Master", "Complete 5 goals", "🌟", 5, "goals", new Color(156, 39, 176)));
+        achievementDefs.add(new AchievementDef("Goal Legend", "Complete 10 goals", "⭐", 10, "goals", new Color(244, 67, 54)));
+
+        // Streak Achievements
+        achievementDefs.add(new AchievementDef("Streak Starter", "Maintain a 3-day streak", "🔥", 3, "streak", new Color(255, 87, 34)));
+        achievementDefs.add(new AchievementDef("Week Warrior", "Maintain a 7-day streak", "⚡", 7, "streak", new Color(255, 193, 7)));
+        achievementDefs.add(new AchievementDef("Consistency King", "Maintain a 30-day streak", "👑", 30, "streak", new Color(233, 30, 99)));
     }
 
     private void setupUI() {
@@ -52,261 +104,259 @@ public class AchievementsPanel extends JPanel {
         headerPanel.setBorder(new EmptyBorder(0, 0, 20, 0));
 
         JLabel titleLabel = new JLabel("Achievements");
-        titleLabel.setFont(new Font("Segoe UI", Font.BOLD, 24));
+        titleLabel.setFont(titleFont);
         titleLabel.setForeground(accentColor);
         headerPanel.add(titleLabel, BorderLayout.WEST);
 
-        // Achievement stats
-        JPanel statsPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        statsPanel.setBackground(backgroundColor);
+        // Stats summary
+        JPanel statsPanel = createStatsPanel();
         headerPanel.add(statsPanel, BorderLayout.EAST);
 
         add(headerPanel, BorderLayout.NORTH);
 
-        // Category filter bar
-        JPanel filterPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
-        filterPanel.setBackground(backgroundColor);
-        filterPanel.setBorder(new EmptyBorder(0, 0, 10, 0));
-
-        ButtonGroup filterGroup = new ButtonGroup();
-        JToggleButton allButton = createFilterButton("All");
-        allButton.setSelected(true);
-        filterGroup.add(allButton);
-        filterPanel.add(allButton);
-
-        for (AchievementCategory category : AchievementCategory.values()) {
-            JToggleButton button = createFilterButton(category.getDisplayName());
-            filterGroup.add(button);
-            filterPanel.add(button);
-            
-            button.addActionListener(e -> filterAchievements(category));
-        }
-
-        allButton.addActionListener(e -> showAllAchievements());
-
-        add(filterPanel, BorderLayout.CENTER);
-
-        // Achievements grid with scroll
-        achievementsListPanel = new JPanel(new GridBagLayout());
+        // Achievements list section
+        achievementsListPanel = new JPanel();
+        achievementsListPanel.setLayout(new BoxLayout(achievementsListPanel, BoxLayout.Y_AXIS));
         achievementsListPanel.setBackground(backgroundColor);
+
+        refreshAchievements();
 
         JScrollPane scrollPane = new JScrollPane(achievementsListPanel);
         scrollPane.setBorder(null);
         scrollPane.getViewport().setBackground(backgroundColor);
-        add(scrollPane, BorderLayout.SOUTH);
+        add(scrollPane, BorderLayout.CENTER);
     }
 
-    private JToggleButton createFilterButton(String text) {
-        JToggleButton button = new JToggleButton(text);
-        button.setFont(new Font("Segoe UI", Font.PLAIN, 14));
-        button.setFocusPainted(false);
-        button.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        button.setBackground(Color.WHITE);
-        button.setForeground(new Color(70, 70, 70));
-
-        // Custom UI for selected state
-        button.addChangeListener(e -> {
-            if (button.isSelected()) {
-                button.setBackground(accentColor);
-                button.setForeground(Color.WHITE);
-            } else {
-                button.setBackground(Color.WHITE);
-                button.setForeground(new Color(70, 70, 70));
-            }
-        });
-
-        return button;
+    public void refresh() {
+        refreshAchievements();
     }
 
-    private void loadSampleAchievements() {
-        // Savings achievements
-        achievements.add(Achievement.createSavingsAchievement(
-            "First Save", "Make your first savings deposit", 1.0, 50));
-        achievements.add(Achievement.createSavingsAchievement(
-            "Savings Beginner", "Save your first $100", 100.0, 100));
-        achievements.add(Achievement.createSavingsAchievement(
-            "Savings Expert", "Save $1,000 in total", 1000.0, 500));
-        achievements.add(Achievement.createSavingsAchievement(
-            "Savings Master", "Save $5,000 in total", 5000.0, 1000));
-
-        // Goals achievements
-        achievements.add(Achievement.createGoalsAchievement(
-            "Goal Setter", "Create your first savings goal", 1, 50));
-        achievements.add(Achievement.createGoalsAchievement(
-            "Goal Achiever", "Complete your first savings goal", 1, 100));
-        achievements.add(Achievement.createGoalsAchievement(
-            "Goal Master", "Complete 5 savings goals", 5, 500));
-
-        // Streak achievements
-        achievements.add(Achievement.createStreakAchievement(
-            "Weekly Saver", "Save money 7 days in a row", 7, 100));
-        achievements.add(Achievement.createStreakAchievement(
-            "Monthly Saver", "Save money 30 days in a row", 30, 500));
-
-        // Unlock some achievements for demo
-        achievements.get(0).setProgressValue(1.0); // First Save
-        achievements.get(1).setProgressValue(50.0); // Savings Beginner (partial)
-        achievements.get(5).setProgressValue(1.0);  // Goal Achiever
-
-        showAllAchievements();
-    }
-
-    private void showAllAchievements() {
-        updateAchievementsGrid(achievements);
-    }
-
-    private void filterAchievements(AchievementCategory category) {
-        List<Achievement> filtered = new ArrayList<>();
-        for (Achievement achievement : achievements) {
-            if (achievement.getCategory() == category) {
-                filtered.add(achievement);
-            }
-        }
-        updateAchievementsGrid(filtered);
-    }
-
-    private void updateAchievementsGrid(List<Achievement> achievementsToShow) {
+    private void refreshAchievements() {
         achievementsListPanel.removeAll();
-        
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(5, 5, 5, 5);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.weightx = 1.0;
-        
-        int row = 0;
-        int col = 0;
-        int maxCols = 2;
 
-        for (Achievement achievement : achievementsToShow) {
-            gbc.gridx = col;
-            gbc.gridy = row;
-            
-            achievementsListPanel.add(createAchievementCard(achievement), gbc);
-            
-            col++;
-            if (col >= maxCols) {
-                col = 0;
-                row++;
+        User user = app.getCurrentUser();
+        if (user == null) {
+            JLabel noUserLabel = new JLabel("Please log in to view achievements");
+            noUserLabel.setFont(textFont);
+            noUserLabel.setForeground(Color.GRAY);
+            achievementsListPanel.add(noUserLabel);
+            achievementsListPanel.revalidate();
+            achievementsListPanel.repaint();
+            return;
+        }
+
+        // Get user stats
+        BigDecimal totalSaved = goalService.getTotalSavings(user);
+        List<SavingsGoal> completedGoals = goalService.getCompletedGoals(user);
+        int currentStreak = user.getCurrentStreak() != null ? user.getCurrentStreak() : 0;
+
+        // Group achievements by category
+        achievementsListPanel.add(createCategoryHeader("💰 Savings Milestones"));
+        for (AchievementDef def : achievementDefs) {
+            if (def.type.equals("savings")) {
+                boolean unlocked = totalSaved.compareTo(BigDecimal.valueOf(def.requiredValue)) >= 0;
+                int progress = Math.min(100, (int)(totalSaved.doubleValue() / def.requiredValue * 100));
+                achievementsListPanel.add(createAchievementCard(def, unlocked, progress, totalSaved.intValue(), def.requiredValue));
+                achievementsListPanel.add(Box.createRigidArea(new Dimension(0, 10)));
             }
         }
 
-        // Add empty component to fill remaining space
-        gbc.gridx = 0;
-        gbc.gridy = row + 1;
-        gbc.weighty = 1.0;
-        gbc.gridwidth = maxCols;
-        achievementsListPanel.add(Box.createVerticalGlue(), gbc);
+        achievementsListPanel.add(Box.createRigidArea(new Dimension(0, 10)));
+        achievementsListPanel.add(createCategoryHeader("🎯 Goal Achievements"));
+        for (AchievementDef def : achievementDefs) {
+            if (def.type.equals("goals")) {
+                boolean unlocked = completedGoals.size() >= def.requiredValue;
+                int progress = Math.min(100, (int)((double)completedGoals.size() / def.requiredValue * 100));
+                achievementsListPanel.add(createAchievementCard(def, unlocked, progress, completedGoals.size(), def.requiredValue));
+                achievementsListPanel.add(Box.createRigidArea(new Dimension(0, 10)));
+            }
+        }
+
+        achievementsListPanel.add(Box.createRigidArea(new Dimension(0, 10)));
+        achievementsListPanel.add(createCategoryHeader("🔥 Streak Achievements"));
+        for (AchievementDef def : achievementDefs) {
+            if (def.type.equals("streak")) {
+                boolean unlocked = currentStreak >= def.requiredValue;
+                int progress = Math.min(100, (int)((double)currentStreak / def.requiredValue * 100));
+                achievementsListPanel.add(createAchievementCard(def, unlocked, progress, currentStreak, def.requiredValue));
+                achievementsListPanel.add(Box.createRigidArea(new Dimension(0, 10)));
+            }
+        }
 
         achievementsListPanel.revalidate();
         achievementsListPanel.repaint();
     }
 
-    private JPanel createAchievementCard(Achievement achievement) {
-        JPanel card = new JPanel(new BorderLayout(10, 10));
-        card.setBackground(Color.WHITE);
-        card.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(new Color(200, 200, 200), 1),
-            new EmptyBorder(15, 15, 15, 15)
-        ));
+    private JPanel createStatsPanel() {
+        JPanel panel = new JPanel(new GridLayout(1, 3, 10, 0));
+        panel.setBackground(backgroundColor);
 
-        // Header with icon and title
-        JPanel headerPanel = new JPanel(new BorderLayout(10, 0));
-        headerPanel.setBackground(Color.WHITE);
+        User user = app.getCurrentUser();
+        if (user != null) {
+            BigDecimal totalSaved = goalService.getTotalSavings(user);
+            List<SavingsGoal> completedGoals = goalService.getCompletedGoals(user);
+            int currentStreak = user.getCurrentStreak() != null ? user.getCurrentStreak() : 0;
 
-        // Achievement icon (emoji for demo)
-        JLabel iconLabel = new JLabel(getAchievementEmoji(achievement));
-        iconLabel.setFont(new Font("Segoe UI", Font.PLAIN, 32));
-        headerPanel.add(iconLabel, BorderLayout.WEST);
+            // Count unlocked achievements
+            int unlockedCount = 0;
+            if (totalSaved.compareTo(BigDecimal.ONE) >= 0) unlockedCount++;
+            if (totalSaved.compareTo(BigDecimal.valueOf(50)) >= 0) unlockedCount++;
+            if (totalSaved.compareTo(BigDecimal.valueOf(100)) >= 0) unlockedCount++;
+            if (totalSaved.compareTo(BigDecimal.valueOf(500)) >= 0) unlockedCount++;
+            if (totalSaved.compareTo(BigDecimal.valueOf(1000)) >= 0) unlockedCount++;
+            if (totalSaved.compareTo(BigDecimal.valueOf(5000)) >= 0) unlockedCount++;
+            if (completedGoals.size() >= 1) unlockedCount++;
+            if (completedGoals.size() >= 3) unlockedCount++;
+            if (completedGoals.size() >= 5) unlockedCount++;
+            if (completedGoals.size() >= 10) unlockedCount++;
+            if (currentStreak >= 3) unlockedCount++;
+            if (currentStreak >= 7) unlockedCount++;
+            if (currentStreak >= 30) unlockedCount++;
 
-        // Title and status
-        JPanel titlePanel = new JPanel(new BorderLayout());
-        titlePanel.setBackground(Color.WHITE);
-
-        JLabel titleLabel = new JLabel(achievement.getTitle());
-        titleLabel.setFont(new Font("Segoe UI", Font.BOLD, 16));
-        titlePanel.add(titleLabel, BorderLayout.NORTH);
-
-        JLabel categoryLabel = new JLabel(achievement.getCategory().getDisplayName());
-        categoryLabel.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-        categoryLabel.setForeground(new Color(100, 100, 100));
-        titlePanel.add(categoryLabel, BorderLayout.SOUTH);
-
-        headerPanel.add(titlePanel, BorderLayout.CENTER);
-
-        // XP reward
-        JLabel xpLabel = new JLabel("+" + achievement.getExperiencePoints() + " XP");
-        xpLabel.setFont(new Font("Segoe UI", Font.BOLD, 14));
-        xpLabel.setForeground(new Color(46, 125, 50));
-        headerPanel.add(xpLabel, BorderLayout.EAST);
-
-        // Description
-        JLabel descLabel = new JLabel(achievement.getDescription());
-        descLabel.setFont(new Font("Segoe UI", Font.PLAIN, 14));
-        descLabel.setForeground(new Color(70, 70, 70));
-
-        // Progress bar
-        JProgressBar progressBar = new JProgressBar(0, 100);
-        progressBar.setValue((int) achievement.getProgressPercentage());
-        progressBar.setStringPainted(true);
-        progressBar.setString(String.format("%.1f%%", achievement.getProgressPercentage()));
-        
-        if (achievement.isUnlocked()) {
-            progressBar.setBackground(new Color(200, 200, 200));
-            progressBar.setForeground(new Color(46, 125, 50));
-        } else {
-            progressBar.setForeground(accentColor);
+            panel.add(createStatBadge("Unlocked", unlockedCount + "/" + achievementDefs.size(), new Color(46, 125, 50)));
+            panel.add(createStatBadge("Total Points", String.valueOf(user.getTotalPoints()), accentColor));
+            panel.add(createStatBadge("Progress", String.format("%.0f%%", (double)unlockedCount / achievementDefs.size() * 100), new Color(255, 152, 0)));
         }
 
-        // Progress details
-        JPanel progressPanel = new JPanel(new BorderLayout(5, 0));
-        progressPanel.setBackground(Color.WHITE);
-        
-        JLabel progressLabel = new JLabel(String.format("%.0f / %.0f", 
-            achievement.getProgressValue(), achievement.getTargetValue()));
-        progressLabel.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-        progressLabel.setForeground(new Color(100, 100, 100));
-        
-        // Unlocked date if completed
-        if (achievement.isUnlocked()) {
-            String dateStr = achievement.getUnlockedDate().format(
-                DateTimeFormatter.ofPattern("MMM d, yyyy"));
-            JLabel dateLabel = new JLabel("Completed: " + dateStr);
-            dateLabel.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-            dateLabel.setForeground(new Color(46, 125, 50));
-            progressPanel.add(dateLabel, BorderLayout.EAST);
-        }
-        
-        progressPanel.add(progressLabel, BorderLayout.WEST);
-
-        // Assemble the card
-        JPanel contentPanel = new JPanel();
-        contentPanel.setLayout(new BoxLayout(contentPanel, BoxLayout.Y_AXIS));
-        contentPanel.setBackground(Color.WHITE);
-        contentPanel.add(headerPanel);
-        contentPanel.add(Box.createRigidArea(new Dimension(0, 10)));
-        contentPanel.add(descLabel);
-        contentPanel.add(Box.createRigidArea(new Dimension(0, 10)));
-        contentPanel.add(progressBar);
-        contentPanel.add(Box.createRigidArea(new Dimension(0, 5)));
-        contentPanel.add(progressPanel);
-
-        card.add(contentPanel, BorderLayout.CENTER);
-        return card;
+        return panel;
     }
 
-    private String getAchievementEmoji(Achievement achievement) {
-        if (achievement.isUnlocked()) {
-            return "🏆";
-        }
+    private JPanel createStatBadge(String label, String value, Color color) {
+        JPanel badge = new JPanel();
+        badge.setLayout(new BoxLayout(badge, BoxLayout.Y_AXIS));
+        badge.setBackground(Color.WHITE);
+        badge.setBorder(BorderFactory.createCompoundBorder(
+            new LineBorder(new Color(230, 230, 230), 1, true),
+            new EmptyBorder(10, 15, 10, 15)
+        ));
+
+        JLabel valueLabel = new JLabel(value);
+        valueLabel.setFont(headerFont.deriveFont(20f));
+        valueLabel.setForeground(color);
+        valueLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        JLabel labelLabel = new JLabel(label);
+        labelLabel.setFont(textFont.deriveFont(12f));
+        labelLabel.setForeground(Color.GRAY);
+        labelLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        badge.add(valueLabel);
+        badge.add(labelLabel);
+
+        return badge;
+    }
+
+    private JPanel createCategoryHeader(String title) {
+        JPanel header = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        header.setBackground(backgroundColor);
+        header.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
+
+        JLabel titleLabel = new JLabel(title);
+        titleLabel.setFont(headerFont.deriveFont(16f));
+        titleLabel.setForeground(new Color(80, 80, 80));
+        header.add(titleLabel);
+
+        return header;
+    }
+
+    private JPanel createAchievementCard(AchievementDef def, boolean unlocked, int progress, int current, int required) {
+        JPanel card = new JPanel(new BorderLayout(15, 10));
+        card.setBackground(Color.WHITE);
+        card.setBorder(BorderFactory.createCompoundBorder(
+            new LineBorder(unlocked ? def.color : new Color(200, 200, 200), 2, true),
+            new EmptyBorder(15, 15, 15, 15)
+        ));
+        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 120));
         
-        switch (achievement.getCategory()) {
-            case SAVINGS_AMOUNT: return "💰";
-            case GOAL_COMPLETION: return "🎯";
-            case STREAK: return "🔥";
-            case MILESTONE: return "🌟";
-            case CONSISTENCY: return "✨";
-            case CHALLENGE: return "🏅";
-            default: return "🎮";
+        // Add hover effect
+        card.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseEntered(java.awt.event.MouseEvent evt) {
+                if (unlocked) {
+                    card.setBackground(def.color.brighter().brighter());
+                } else {
+                    card.setBackground(new Color(250, 250, 250));
+                }
+            }
+            public void mouseExited(java.awt.event.MouseEvent evt) {
+                card.setBackground(Color.WHITE);
+            }
+        });
+        
+        // Add tooltip with more details
+        String tooltip = String.format("<html><b>%s</b><br>%s<br>Progress: %d/%d</html>", 
+            def.name, def.description, current, required);
+        card.setToolTipText(tooltip);
+
+        // Icon panel
+        JPanel iconPanel = new JPanel(new FlowLayout(FlowLayout.CENTER));
+        iconPanel.setBackground(unlocked ? def.color.brighter() : new Color(240, 240, 240));
+        iconPanel.setPreferredSize(new Dimension(80, 80));
+        iconPanel.setBorder(BorderFactory.createLineBorder(unlocked ? def.color : new Color(200, 200, 200), 2, true));
+
+        JLabel iconLabel = new JLabel(def.icon);
+        iconLabel.setFont(new Font("Segoe UI Emoji", Font.PLAIN, 40));
+        if (!unlocked) {
+            iconLabel.setForeground(new Color(180, 180, 180));
         }
+        iconPanel.add(iconLabel);
+        card.add(iconPanel, BorderLayout.WEST);
+
+        // Info panel
+        JPanel infoPanel = new JPanel();
+        infoPanel.setLayout(new BoxLayout(infoPanel, BoxLayout.Y_AXIS));
+        infoPanel.setBackground(Color.WHITE);
+
+        // Name and status
+        JPanel namePanel = new JPanel(new BorderLayout());
+        namePanel.setBackground(Color.WHITE);
+
+        JLabel nameLabel = new JLabel(def.name);
+        nameLabel.setFont(textFont.deriveFont(Font.BOLD, 16f));
+        nameLabel.setForeground(unlocked ? def.color : new Color(100, 100, 100));
+        namePanel.add(nameLabel, BorderLayout.WEST);
+
+        JLabel statusLabel = new JLabel(unlocked ? "✓ UNLOCKED" : "LOCKED");
+        statusLabel.setFont(textFont.deriveFont(Font.BOLD, 11f));
+        statusLabel.setForeground(unlocked ? new Color(46, 125, 50) : new Color(150, 150, 150));
+        namePanel.add(statusLabel, BorderLayout.EAST);
+
+        infoPanel.add(namePanel);
+        infoPanel.add(Box.createRigidArea(new Dimension(0, 5)));
+
+        // Description
+        JLabel descLabel = new JLabel(def.description);
+        descLabel.setFont(textFont.deriveFont(13f));
+        descLabel.setForeground(new Color(100, 100, 100));
+        descLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        infoPanel.add(descLabel);
+        infoPanel.add(Box.createRigidArea(new Dimension(0, 8)));
+
+        // Progress bar
+        if (!unlocked) {
+            JPanel progressPanel = new JPanel(new BorderLayout(5, 0));
+            progressPanel.setBackground(Color.WHITE);
+            progressPanel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 25));
+
+            JProgressBar progressBar = new JProgressBar(0, 100);
+            progressBar.setValue(progress);
+            progressBar.setStringPainted(true);
+            progressBar.setString(String.format("%d / %d", current, required));
+            progressBar.setForeground(def.color);
+            progressBar.setBackground(new Color(230, 230, 230));
+            progressBar.setPreferredSize(new Dimension(0, 20));
+
+            progressPanel.add(progressBar, BorderLayout.CENTER);
+            infoPanel.add(progressPanel);
+        } else {
+            JLabel completedLabel = new JLabel(String.format("Completed: %d / %d", current, required));
+            completedLabel.setFont(textFont.deriveFont(12f));
+            completedLabel.setForeground(def.color);
+            completedLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+            infoPanel.add(completedLabel);
+        }
+
+        card.add(infoPanel, BorderLayout.CENTER);
+
+        return card;
     }
 }

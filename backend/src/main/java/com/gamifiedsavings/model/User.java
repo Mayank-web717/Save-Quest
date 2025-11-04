@@ -31,6 +31,7 @@ public class User {
     @NotBlank
     @Size(min = 6)
     @JsonIgnore
+    @Column(name = "password_hash")
     private String password;
     
     @Column(name = "first_name")
